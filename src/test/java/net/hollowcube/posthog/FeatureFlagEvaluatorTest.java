@@ -29,49 +29,7 @@ class FeatureFlagEvaluatorTest {
     }
 
     @Test
-    void noConditionsFullRollout() {
-        var raw = "{\"id\":107924,\"team_id\":72878,\"name\":\"\",\"key\":\"payload-test\",\"filters\":{\"groups\":[{\"variant\":null,\"properties\":[],\"rollout_percentage\":100}],\"payloads\":{},\"multivariate\":null},\"deleted\":false,\"active\":true,\"ensure_experience_continuity\":false}";
-        var result = evalFlag(raw, "person-a", null);
-        assertTrue(result.isEnabled());
-    }
-
-    @Test
-    void fractionalRolloutInDefinitionsResponse() {
-        var response = GSON.fromJson("""
-                {"flags": [
-                  {"key": "fractional", "active": true, "filters": {
-                    "groups": [{"rollout_percentage": 0.5}], "payloads": {}
-                  }, "rollout_percentage": 0.5},
-                  {"key": "unrelated", "active": true, "filters": {
-                    "groups": [{"rollout_percentage": 100}], "payloads": {}
-                  }}
-                ]}
-                """, FeatureFlagsResponse.class);
-        var flag = response.flags().getFirst();
-        // These IDs hash to 0.413% and 0.598%, on either side of the 0.5% cutoff.
-        assertTrue(FeatureFlagEvaluator.evaluateFeatureFlag(GSON, flag, "person-781", FeatureFlagContext.EMPTY).isEnabled());
-        assertFalse(FeatureFlagEvaluator.evaluateFeatureFlag(GSON, flag, "person-538", FeatureFlagContext.EMPTY).isEnabled());
-        assertTrue(FeatureFlagEvaluator.evaluateFeatureFlag(GSON, response.flags().get(1), "person-538", FeatureFlagContext.EMPTY).isEnabled());
-    }
-
-    @Test
-    void fractionalVariantRollout() {
-        var raw = """
-                {"key": "multivariate", "active": true, "filters": {
-                  "groups": [{"rollout_percentage": 100}], "payloads": {},
-                  "multivariate": {"variants": [
-                    {"key": "a", "rollout_percentage": 0.5},
-                    {"key": "b", "rollout_percentage": 99.5}
-                  ]}
-                }}
-                """;
-        // The variant hashes are 0.468% and 0.590%.
-        assertEquals("a", evalFlag(raw, "person-88", null).getVariant());
-        assertEquals("b", evalFlag(raw, "person-785", null).getVariant());
-    }
-
-    @Test
-    void missingPayloads() {
+    void fullRolloutWithoutPayloads() {
         var result = evalFlag("""
                 {"key": "simple", "active": true, "filters": {"groups": [{"rollout_percentage": 100}]}}
                 """, "person-a", null);
@@ -81,16 +39,35 @@ class FeatureFlagEvaluatorTest {
     }
 
     @Test
-    void nullPayloadsWithVariant() {
-        var result = evalFlag("""
+    void fractionalRolloutInDefinitionsResponse() {
+        var flags = GSON.fromJson("""
+                {"flags": [
+                  {"key": "fractional", "active": true, "rollout_percentage": 0.5,
+                   "filters": {"groups": [{"rollout_percentage": 0.5}], "payloads": {}}},
+                  {"key": "unrelated", "active": true, "filters": {"groups": [{"rollout_percentage": 100}], "payloads": {}}}
+                ]}
+                """, FeatureFlagsResponse.class).flags();
+        assertTrue(evalFlag(flags.getFirst(), "person-781").isEnabled()); // 0.413%
+        assertFalse(evalFlag(flags.getFirst(), "person-538").isEnabled()); // 0.598%
+        assertTrue(evalFlag(flags.getLast(), "person-538").isEnabled());
+    }
+
+    @Test
+    void fractionalVariantRolloutWithNullPayloads() {
+        var flag = GSON.fromJson("""
                 {"key": "multivariate", "active": true, "filters": {
                   "groups": [{"rollout_percentage": 100}], "payloads": null,
-                  "multivariate": {"variants": [{"key": "a", "rollout_percentage": 100}]}
+                  "multivariate": {"variants": [
+                    {"key": "a", "rollout_percentage": 0.5},
+                    {"key": "b", "rollout_percentage": 99.5}
+                  ]}
                 }}
-                """, "person-a", null);
+                """, FeatureFlagsResponse.Flag.class);
+        var result = evalFlag(flag, "person-88"); // 0.468%
         assertTrue(result.isEnabled());
         assertEquals("a", result.getVariant());
         assertNull(result.getPayload());
+        assertEquals("b", evalFlag(flag, "person-785").getVariant()); // 0.590%
     }
 
     @Test
@@ -129,6 +106,10 @@ class FeatureFlagEvaluatorTest {
     }
 
     private static final Gson GSON = new GsonBuilder().disableJdkUnsafe().create();
+
+    private static @NotNull FeatureFlagState evalFlag(@NotNull FeatureFlagsResponse.Flag flag, @NotNull String distinctId) {
+        return FeatureFlagEvaluator.evaluateFeatureFlag(GSON, flag, distinctId, FeatureFlagContext.EMPTY);
+    }
 
     private static @NotNull FeatureFlagState evalFlag(@NotNull String raw, @NotNull String distinctId, @Nullable FeatureFlagContext context) {
         var flag = GSON.fromJson(raw, FeatureFlagsResponse.Flag.class);
