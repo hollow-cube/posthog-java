@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class FeatureFlagEvaluatorTest {
 
@@ -37,12 +36,69 @@ class FeatureFlagEvaluatorTest {
     }
 
     @Test
-    void noConditionsWithPayload() {
-        assumeFalse(true, "TODO: Implement payloads");
+    void fractionalRolloutInDefinitionsResponse() {
+        var response = GSON.fromJson("""
+                {"flags": [
+                  {"key": "fractional", "active": true, "filters": {
+                    "groups": [{"rollout_percentage": 0.5}], "payloads": {}
+                  }, "rollout_percentage": 0.5},
+                  {"key": "unrelated", "active": true, "filters": {
+                    "groups": [{"rollout_percentage": 100}], "payloads": {}
+                  }}
+                ]}
+                """, FeatureFlagsResponse.class);
+        var flag = response.flags().getFirst();
+        // These IDs hash to 0.413% and 0.598%, on either side of the 0.5% cutoff.
+        assertTrue(FeatureFlagEvaluator.evaluateFeatureFlag(GSON, flag, "person-781", FeatureFlagContext.EMPTY).isEnabled());
+        assertFalse(FeatureFlagEvaluator.evaluateFeatureFlag(GSON, flag, "person-538", FeatureFlagContext.EMPTY).isEnabled());
+        assertTrue(FeatureFlagEvaluator.evaluateFeatureFlag(GSON, response.flags().get(1), "person-538", FeatureFlagContext.EMPTY).isEnabled());
+    }
 
+    @Test
+    void fractionalVariantRollout() {
+        var raw = """
+                {"key": "multivariate", "active": true, "filters": {
+                  "groups": [{"rollout_percentage": 100}], "payloads": {},
+                  "multivariate": {"variants": [
+                    {"key": "a", "rollout_percentage": 0.5},
+                    {"key": "b", "rollout_percentage": 99.5}
+                  ]}
+                }}
+                """;
+        // The variant hashes are 0.468% and 0.590%.
+        assertEquals("a", evalFlag(raw, "person-88", null).getVariant());
+        assertEquals("b", evalFlag(raw, "person-785", null).getVariant());
+    }
+
+    @Test
+    void missingPayloads() {
+        var result = evalFlag("""
+                {"key": "simple", "active": true, "filters": {"groups": [{"rollout_percentage": 100}]}}
+                """, "person-a", null);
+        assertTrue(result.isEnabled());
+        assertNull(result.getVariant());
+        assertNull(result.getPayload());
+    }
+
+    @Test
+    void nullPayloadsWithVariant() {
+        var result = evalFlag("""
+                {"key": "multivariate", "active": true, "filters": {
+                  "groups": [{"rollout_percentage": 100}], "payloads": null,
+                  "multivariate": {"variants": [{"key": "a", "rollout_percentage": 100}]}
+                }}
+                """, "person-a", null);
+        assertTrue(result.isEnabled());
+        assertEquals("a", result.getVariant());
+        assertNull(result.getPayload());
+    }
+
+    @Test
+    void noConditionsWithPayload() {
         var raw = "{\"id\":107924,\"team_id\":72878,\"name\":\"\",\"key\":\"payload-test\",\"filters\":{\"groups\":[{\"variant\":null,\"properties\":[],\"rollout_percentage\":100}],\"payloads\":{\"true\":\"{\\\"i am\\\": \\\"a payload yay!\\\"}\"},\"multivariate\":null},\"deleted\":false,\"active\":true,\"ensure_experience_continuity\":false}";
         var result = evalFlag(raw, "person-a", null);
         assertTrue(result.isEnabled());
+        assertEquals("{\"i am\": \"a payload yay!\"}", result.getPayload());
     }
 
     @Test
@@ -51,6 +107,7 @@ class FeatureFlagEvaluatorTest {
         var resultA = evalFlag(raw, "variant-a-user-r", null); // (-r is arbitrary to get hashed into variant a)
         assertTrue(resultA.isEnabled());
         assertEquals("variant-a", resultA.getVariant());
+        assertEquals("{\"a\": \"has_a_payload\"}", resultA.getPayload());
         var resultB = evalFlag(raw, "variant-b-user-b", null); // (-b is arbitrary to get hashed into variant b)
         assertTrue(resultB.isEnabled());
         assertEquals("variant-b", resultB.getVariant());

@@ -21,7 +21,7 @@ record FeatureFlagsResponse(
             @SerializedName("is_simple_flag")
             boolean isSimpleFlag,
             @SerializedName("rollout_percentage")
-            @Nullable Integer rolloutPercentage,
+            @Nullable Double rolloutPercentage,
             boolean active,
             @NotNull Filters filters,
             @SerializedName("ensure_experience_continuity")
@@ -36,6 +36,9 @@ record FeatureFlagsResponse(
             @Nullable Variants multivariate,
             @NotNull Map<String, String> payloads
     ) {
+        Filters {
+            if (payloads == null) payloads = Map.of();
+        }
     }
 
     record Variants(
@@ -47,14 +50,14 @@ record FeatureFlagsResponse(
             @NotNull String key,
             @NotNull String name,
             @SerializedName("rollout_percentage")
-            @Nullable Integer rolloutPercentage
+            @Nullable Double rolloutPercentage
     ) {
     }
 
     record Condition(
             @Nullable List<Property> properties,
             @SerializedName("rollout_percentage")
-            @Nullable Integer rolloutPercentage,
+            @Nullable Double rolloutPercentage,
             @Nullable String variant
     ) {
     }
