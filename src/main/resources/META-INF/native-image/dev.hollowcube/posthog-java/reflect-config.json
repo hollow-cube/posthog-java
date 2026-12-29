@@ -24,7 +24,7 @@
     "methods": [
       {
         "name": "<init>",
-        "parameterTypes": ["java.util.List", "java.lang.Integer", "java.lang.String"]
+        "parameterTypes": ["java.util.List", "java.lang.Double", "java.lang.String"]
       }, {
         "name": "properties",
         "parameterTypes": []
@@ -68,7 +68,7 @@
       {
         "name": "<init>",
         "parameterTypes": [
-          "java.lang.String", "boolean", "java.lang.Integer", "boolean",
+          "java.lang.String", "boolean", "java.lang.Double", "boolean",
           "net.hollowcube.posthog.FeatureFlagsResponse$Filters", "java.lang.Boolean"
         ]
       }, {
@@ -125,7 +125,7 @@
     "methods": [
       {
         "name": "<init>",
-        "parameterTypes": ["java.lang.String", "java.lang.String", "java.lang.Integer"]
+        "parameterTypes": ["java.lang.String", "java.lang.String", "java.lang.Double"]
       }, {
         "name": "key",
         "parameterTypes": []

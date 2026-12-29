@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
 class FeatureFlagEvaluatorTest {
 
@@ -30,19 +29,53 @@ class FeatureFlagEvaluatorTest {
     }
 
     @Test
-    void noConditionsFullRollout() {
-        var raw = "{\"id\":107924,\"team_id\":72878,\"name\":\"\",\"key\":\"payload-test\",\"filters\":{\"groups\":[{\"variant\":null,\"properties\":[],\"rollout_percentage\":100}],\"payloads\":{},\"multivariate\":null},\"deleted\":false,\"active\":true,\"ensure_experience_continuity\":false}";
-        var result = evalFlag(raw, "person-a", null);
+    void fullRolloutWithoutPayloads() {
+        var result = evalFlag("""
+                {"key": "simple", "active": true, "filters": {"groups": [{"rollout_percentage": 100}]}}
+                """, "person-a", null);
         assertTrue(result.isEnabled());
+        assertNull(result.getVariant());
+        assertNull(result.getPayload());
+    }
+
+    @Test
+    void fractionalRolloutInDefinitionsResponse() {
+        var flags = GSON.fromJson("""
+                {"flags": [
+                  {"key": "fractional", "active": true, "rollout_percentage": 0.5,
+                   "filters": {"groups": [{"rollout_percentage": 0.5}], "payloads": {}}},
+                  {"key": "unrelated", "active": true, "filters": {"groups": [{"rollout_percentage": 100}], "payloads": {}}}
+                ]}
+                """, FeatureFlagsResponse.class).flags();
+        assertTrue(evalFlag(flags.getFirst(), "person-781").isEnabled()); // 0.413%
+        assertFalse(evalFlag(flags.getFirst(), "person-538").isEnabled()); // 0.598%
+        assertTrue(evalFlag(flags.getLast(), "person-538").isEnabled());
+    }
+
+    @Test
+    void fractionalVariantRolloutWithNullPayloads() {
+        var flag = GSON.fromJson("""
+                {"key": "multivariate", "active": true, "filters": {
+                  "groups": [{"rollout_percentage": 100}], "payloads": null,
+                  "multivariate": {"variants": [
+                    {"key": "a", "rollout_percentage": 0.5},
+                    {"key": "b", "rollout_percentage": 99.5}
+                  ]}
+                }}
+                """, FeatureFlagsResponse.Flag.class);
+        var result = evalFlag(flag, "person-88"); // 0.468%
+        assertTrue(result.isEnabled());
+        assertEquals("a", result.getVariant());
+        assertNull(result.getPayload());
+        assertEquals("b", evalFlag(flag, "person-785").getVariant()); // 0.590%
     }
 
     @Test
     void noConditionsWithPayload() {
-        assumeFalse(true, "TODO: Implement payloads");
-
         var raw = "{\"id\":107924,\"team_id\":72878,\"name\":\"\",\"key\":\"payload-test\",\"filters\":{\"groups\":[{\"variant\":null,\"properties\":[],\"rollout_percentage\":100}],\"payloads\":{\"true\":\"{\\\"i am\\\": \\\"a payload yay!\\\"}\"},\"multivariate\":null},\"deleted\":false,\"active\":true,\"ensure_experience_continuity\":false}";
         var result = evalFlag(raw, "person-a", null);
         assertTrue(result.isEnabled());
+        assertEquals("{\"i am\": \"a payload yay!\"}", result.getPayload());
     }
 
     @Test
@@ -51,6 +84,7 @@ class FeatureFlagEvaluatorTest {
         var resultA = evalFlag(raw, "variant-a-user-r", null); // (-r is arbitrary to get hashed into variant a)
         assertTrue(resultA.isEnabled());
         assertEquals("variant-a", resultA.getVariant());
+        assertEquals("{\"a\": \"has_a_payload\"}", resultA.getPayload());
         var resultB = evalFlag(raw, "variant-b-user-b", null); // (-b is arbitrary to get hashed into variant b)
         assertTrue(resultB.isEnabled());
         assertEquals("variant-b", resultB.getVariant());
@@ -72,6 +106,10 @@ class FeatureFlagEvaluatorTest {
     }
 
     private static final Gson GSON = new GsonBuilder().disableJdkUnsafe().create();
+
+    private static @NotNull FeatureFlagState evalFlag(@NotNull FeatureFlagsResponse.Flag flag, @NotNull String distinctId) {
+        return FeatureFlagEvaluator.evaluateFeatureFlag(GSON, flag, distinctId, FeatureFlagContext.EMPTY);
+    }
 
     private static @NotNull FeatureFlagState evalFlag(@NotNull String raw, @NotNull String distinctId, @Nullable FeatureFlagContext context) {
         var flag = GSON.fromJson(raw, FeatureFlagsResponse.Flag.class);

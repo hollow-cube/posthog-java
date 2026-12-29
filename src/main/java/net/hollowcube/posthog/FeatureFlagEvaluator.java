@@ -184,7 +184,7 @@ final class FeatureFlagEvaluator {
         return false;
     }
 
-    private static @NotNull FeatureFlagState checkIfSimpleFlagEnabled(@NotNull String key, @NotNull String distinctId, int rolloutPercentage) {
+    private static @NotNull FeatureFlagState checkIfSimpleFlagEnabled(@NotNull String key, @NotNull String distinctId, double rolloutPercentage) {
         return hash(key, distinctId, "") <= (rolloutPercentage / 100.0)
                 ? FeatureFlagState.ENABLED
                 : FeatureFlagState.DISABLED;
